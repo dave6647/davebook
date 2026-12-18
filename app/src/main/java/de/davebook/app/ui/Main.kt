@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.davebook.app.AppState
 import de.davebook.app.BuildConfig
+import de.davebook.app.CalendarNav
 import de.davebook.app.Person
 import de.davebook.app.R
 import de.davebook.app.Store
@@ -80,7 +83,14 @@ private fun MainScaffold(state: AppState) {
     var tab by rememberSaveable { mutableIntStateOf(TAB_HEART) }
     var showSettings by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
+    var showAlerts by remember { mutableStateOf(false) }
     var pairMode by remember { mutableStateOf<String?>(null) }
+
+    // Tippen auf eine Termin-Erinnerung: zum Kalender wechseln (der springt dann zum Tag)
+    val openDate by CalendarNav.openDate.collectAsState()
+    LaunchedEffect(openDate) {
+        if (openDate != null) tab = TAB_CALENDAR
+    }
 
     Scaffold(
         topBar = {
@@ -90,6 +100,9 @@ private fun MainScaffold(state: AppState) {
                     title = { Text("Davebook", fontWeight = FontWeight.Bold) },
                     actions = {
                         if (tab == TAB_CALENDAR) {
+                            IconButton(onClick = { showAlerts = true }) {
+                                Icon(Icons.Outlined.Notifications, contentDescription = "Termin-Erinnerungen")
+                            }
                             IconButton(onClick = { showImport = true }) {
                                 Icon(painterResource(R.drawable.ic_folder_import), contentDescription = "Import-Ordner")
                             }
@@ -137,7 +150,11 @@ private fun MainScaffold(state: AppState) {
                 .fillMaxSize(),
         ) {
             when {
-                tab == TAB_CALENDAR -> CalendarScreen(state, onOpenImport = { showImport = true })
+                tab == TAB_CALENDAR -> CalendarScreen(
+                    state,
+                    onOpenImport = { showImport = true },
+                    onOpenAlerts = { showAlerts = true },
+                )
                 tab == TAB_REMINDERS -> RemindersScreen(state)
                 tab == TAB_SUDOKU -> SudokuScreen(me, onExit = { tab = TAB_HEART })
                 else -> HomeScreen(state, onOpenPairing = {
@@ -163,6 +180,9 @@ private fun MainScaffold(state: AppState) {
     }
     if (showImport) {
         ImportFoldersDialog(state, onDismiss = { showImport = false })
+    }
+    if (showAlerts) {
+        AlertDefaultsDialog(state, onDismiss = { showAlerts = false })
     }
     val mode = pairMode
     if (mode != null) {

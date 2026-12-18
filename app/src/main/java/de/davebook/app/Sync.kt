@@ -173,6 +173,25 @@ object Sync {
             remSize += len + 1
         }
         if (remChunk.length() > 0) Store.enqueue(JSONObject().put("t", "snap").put("rems", remChunk))
+
+        // Eigene Termin-Erinnerungen ebenso (nur die zu noch vorhandenen Terminen)
+        var alertChunk = JSONArray()
+        var alertSize = 0
+        for (a in s.eventAlerts.values) {
+            val ev = s.events[a.eventId]
+            if (ev == null || (ev.deleted && now - ev.updated > 30L * 24 * 3600 * 1000)) continue
+            if (a.deleted && now - a.updated > 30L * 24 * 3600 * 1000) continue
+            val js = a.toJson()
+            val len = js.toString().toByteArray(Charsets.UTF_8).size
+            if (alertSize + len > 1800 && alertChunk.length() > 0) {
+                Store.enqueue(JSONObject().put("t", "snap").put("eals", alertChunk))
+                alertChunk = JSONArray()
+                alertSize = 0
+            }
+            alertChunk.put(js)
+            alertSize += len + 1
+        }
+        if (alertChunk.length() > 0) Store.enqueue(JSONObject().put("t", "snap").put("eals", alertChunk))
     }
 
     // ------------------------------------------------------------------ Empfangen

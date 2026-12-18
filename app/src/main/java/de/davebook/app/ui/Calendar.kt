@@ -50,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.davebook.app.AppState
 import de.davebook.app.CalEvent
+import de.davebook.app.CalendarNav
 import de.davebook.app.FolderImport
 import de.davebook.app.ImportFolder
 import de.davebook.app.Person
@@ -146,10 +148,26 @@ fun upcoming(events: List<CalEvent>, from: LocalDate, limit: Int): List<Pair<Cal
 // ------------------------------------------------------------------ Oberfläche
 
 @Composable
-fun CalendarScreen(state: AppState, onOpenImport: () -> Unit) {
+fun CalendarScreen(state: AppState, onOpenImport: () -> Unit, onOpenAlerts: () -> Unit) {
     val me = state.me ?: return
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selected by remember { mutableStateOf(LocalDate.now()) }
+    // Nach Tippen auf eine Termin-Erinnerung direkt zu diesem Tag springen
+    val openDate by CalendarNav.openDate.collectAsState()
+    LaunchedEffect(openDate) {
+        val d = openDate?.let {
+            try {
+                LocalDate.parse(it)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        if (d != null) {
+            selected = d
+            month = YearMonth.from(d)
+        }
+        if (openDate != null) CalendarNav.openDate.value = null
+    }
     var editing by remember { mutableStateOf<CalEvent?>(null) }
     var viewing by remember { mutableStateOf<CalEvent?>(null) }
     val open: (CalEvent) -> Unit = { if (it.imported) viewing = it else editing = it }
@@ -196,7 +214,7 @@ fun CalendarScreen(state: AppState, onOpenImport: () -> Unit) {
                 }
             }
             items(dayEvents, key = { "day-" + it.id }) { e ->
-                EventCard(e, selected, onClick = { open(e) })
+                EventCard(e, selected, alertMark(state, e, me), onClick = { open(e) })
             }
             if (next.isNotEmpty()) {
                 item {
@@ -208,8 +226,11 @@ fun CalendarScreen(state: AppState, onOpenImport: () -> Unit) {
                     )
                 }
                 items(next, key = { "next-" + it.first.id + "-" + it.second }) { pair ->
-                    EventCard(pair.first, pair.second, onClick = { open(pair.first) })
+                    EventCard(pair.first, pair.second, alertMark(state, pair.first, me), onClick = { open(pair.first) })
                 }
+            }
+            item {
+                AlertsEntry(state, onClick = onOpenAlerts)
             }
             item {
                 ImportEntry(state, onClick = onOpenImport)
@@ -226,11 +247,11 @@ fun CalendarScreen(state: AppState, onOpenImport: () -> Unit) {
     }
 
     if (creating) {
-        EventDialog(initial = null, defaultDate = selected, me = me, onDismiss = { creating = false })
+        EventDialog(initial = null, defaultDate = selected, state = state, onDismiss = { creating = false })
     }
     val e = editing
     if (e != null) {
-        EventDialog(initial = e, defaultDate = selected, me = me, onDismiss = { editing = null })
+        EventDialog(initial = e, defaultDate = selected, state = state, onDismiss = { editing = null })
     }
     val v = viewing
     if (v != null) {
@@ -355,7 +376,7 @@ private fun DayCell(
 }
 
 @Composable
-private fun EventCard(e: CalEvent, date: LocalDate, onClick: () -> Unit) {
+private fun EventCard(e: CalEvent, date: LocalDate, mark: String, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
@@ -386,6 +407,7 @@ private fun EventCard(e: CalEvent, date: LocalDate, onClick: () -> Unit) {
                     append(dateText(e, date, "EE, d. MMM"))
                     if (e.time.isNotEmpty()) append(" · ${e.time} Uhr")
                     if (e.yearly) append(" · jährlich")
+                    append(mark)
                 }
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (e.note.isNotBlank()) {
@@ -431,8 +453,14 @@ private fun CountdownPill(date: LocalDate) {
 }
 
 @Composable
-private fun EventDialog(initial: CalEvent?, defaultDate: LocalDate, me: Person, onDismiss: () -> Unit) {
+private fun EventDialog(initial: CalEvent?, defaultDate: LocalDate, state: AppState, onDismiss: () -> Unit) {
+    val me = state.me ?: return
     val context = LocalContext.current
+    // Neue Termine bekommen ihre ID schon jetzt, damit die Erinnerung mitgespeichert werden kann
+    val eventId = remember { initial?.id ?: UUID.randomUUID().toString() }
+    var alertMine by remember { mutableStateOf(alertChoiceFor(state, eventId, me)) }
+    var alertPartner by remember { mutableStateOf(alertChoiceFor(state, eventId, me.partner)) }
+    var editAlert by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var date by remember { mutableStateOf(initial?.dateOrNull() ?: defaultDate) }
     var time by remember { mutableStateOf(initial?.time ?: "") }
@@ -521,6 +549,15 @@ private fun EventDialog(initial: CalEvent?, defaultDate: LocalDate, me: Person, 
                     Switch(checked = yearly, onCheckedChange = { yearly = it })
                 }
                 Spacer(Modifier.height(8.dp))
+                EventAlertRow(
+                    me = me,
+                    mine = alertMine,
+                    partner = alertPartner,
+                    defaults = state.alertDefaults,
+                    hasTime = time.isNotEmpty(),
+                    onClick = { editAlert = true },
+                )
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(300) },
@@ -535,7 +572,7 @@ private fun EventDialog(initial: CalEvent?, defaultDate: LocalDate, me: Person, 
                 enabled = title.isNotBlank(),
                 onClick = {
                     val base = initial ?: CalEvent(
-                        id = UUID.randomUUID().toString(),
+                        id = eventId,
                         title = "",
                         date = "",
                         time = "",
@@ -554,6 +591,15 @@ private fun EventDialog(initial: CalEvent?, defaultDate: LocalDate, me: Person, 
                             note = note.trim(),
                             emoji = emoji,
                             yearly = yearly,
+                        ),
+                    )
+                    Store.saveEventAlerts(
+                        alertChanges(
+                            state,
+                            eventId,
+                            me,
+                            mapOf(me to alertMine, me.partner to alertPartner),
+                            hasTime = time.isNotEmpty(),
                         ),
                     )
                     onDismiss()
@@ -583,6 +629,22 @@ private fun EventDialog(initial: CalEvent?, defaultDate: LocalDate, me: Person, 
             }
         },
     )
+
+    if (editAlert) {
+        EventAlertDialog(
+            title = title,
+            hasTime = time.isNotEmpty(),
+            me = me,
+            defaults = state.alertDefaults,
+            initialMine = alertMine,
+            initialPartner = alertPartner,
+            onSave = { m, p ->
+                alertMine = m
+                alertPartner = p
+            },
+            onDismiss = { editAlert = false },
+        )
+    }
 }
 
 // ------------------------------------------------------------------ Import-Ordner
@@ -630,6 +692,7 @@ private fun ImportedEventDialog(e: CalEvent, state: AppState, onDismiss: () -> U
     val owner = Person.fromId(e.by)
     val folder = state.importFolders.firstOrNull { it.id == e.source }
     val start = e.dateOrNull()
+    var editAlert by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(e.title) },
@@ -643,6 +706,17 @@ private fun ImportedEventDialog(e: CalEvent, state: AppState, onDismiss: () -> U
                     if (e.time.isEmpty()) "🕐  Ganztägig" else "🕐  ${e.time} Uhr",
                     style = MaterialTheme.typography.bodyLarge,
                 )
+                if (me != null) {
+                    Spacer(Modifier.height(12.dp))
+                    EventAlertRow(
+                        me = me,
+                        mine = alertChoiceFor(state, e.id, me),
+                        partner = alertChoiceFor(state, e.id, me.partner),
+                        defaults = state.alertDefaults,
+                        hasTime = e.time.isNotEmpty(),
+                        onClick = { editAlert = true },
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     when {
@@ -667,6 +741,24 @@ private fun ImportedEventDialog(e: CalEvent, state: AppState, onDismiss: () -> U
             TextButton(onClick = onDismiss) { Text("Schließen") }
         },
     )
+
+    if (editAlert && me != null) {
+        EventAlertDialog(
+            title = e.title,
+            hasTime = e.time.isNotEmpty(),
+            me = me,
+            defaults = state.alertDefaults,
+            initialMine = alertChoiceFor(state, e.id, me),
+            initialPartner = alertChoiceFor(state, e.id, me.partner),
+            onSave = { m, p ->
+                // Importierte Termine sind sonst nur lesbar – die Erinnerung wird gleich gespeichert
+                Store.saveEventAlerts(
+                    alertChanges(state, e.id, me, mapOf(me to m, me.partner to p), hasTime = e.time.isNotEmpty()),
+                )
+            },
+            onDismiss = { editAlert = false },
+        )
+    }
 }
 
 /** Ordner verknüpfen und wieder entfernen. Die Termine daraus erscheinen bei beiden im Kalender. */

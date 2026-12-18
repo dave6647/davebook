@@ -176,6 +176,91 @@ data class Reminder(
     }
 }
 
+/**
+ * Eigene Erinnerung an einen bestimmten Termin für eine Person (statt des Standards „wie alle Termine“).
+ * Pro Termin und Person ein Eintrag; geht an beide Handys, geplant wird auf dem Handy von [target].
+ */
+data class EventAlert(
+    val eventId: String,
+    /** Person, die erinnert wird */
+    val target: String,
+    /** Zeitpunkte (Codes aus [EventAlertTimes]); leer = für diesen Termin keine Erinnerung */
+    val times: List<String>,
+    /** Als Pop-up oben auf dem Bildschirm zeigen */
+    val popup: Boolean,
+    val by: String,
+    val updated: Long,
+    /** true = wieder wie alle Termine (Standard) */
+    val deleted: Boolean,
+) {
+    val key: String get() = key(eventId, target)
+
+    fun toJson(): JSONObject {
+        val arr = JSONArray()
+        times.forEach { arr.put(it) }
+        return JSONObject()
+            .put("ev", eventId)
+            .put("target", target)
+            .put("times", arr)
+            .put("popup", popup)
+            .put("by", by)
+            .put("upd", updated)
+            .put("del", deleted)
+    }
+
+    companion object {
+        fun key(eventId: String, target: String): String = "$eventId|$target"
+
+        fun fromJson(o: JSONObject): EventAlert {
+            val arr = o.optJSONArray("times")
+            val times = ArrayList<String>()
+            if (arr != null) for (i in 0 until arr.length()) times.add(arr.optString(i))
+            return EventAlert(
+                eventId = o.getString("ev"),
+                target = o.getString("target"),
+                times = times,
+                popup = o.optBoolean("popup", true),
+                by = o.optString("by"),
+                updated = o.optLong("upd", 0L),
+                deleted = o.optBoolean("del", false),
+            )
+        }
+    }
+}
+
+/** Erinnerungen für alle Termine – gilt nur auf diesem Handy. */
+data class AlertDefaults(
+    val enabled: Boolean = true,
+    val times: List<String> = EventAlertTimes.DEFAULT_CODES,
+    val popup: Boolean = true,
+    val morningHour: Int = EventAlertTimes.DEFAULT_MORNING,
+) {
+    fun toJson(): JSONObject {
+        val arr = JSONArray()
+        times.forEach { arr.put(it) }
+        return JSONObject()
+            .put("on", enabled)
+            .put("times", arr)
+            .put("popup", popup)
+            .put("morning", morningHour)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject?): AlertDefaults {
+            if (o == null) return AlertDefaults()
+            val arr = o.optJSONArray("times")
+            val times = ArrayList<String>()
+            if (arr != null) for (i in 0 until arr.length()) times.add(arr.optString(i))
+            return AlertDefaults(
+                enabled = o.optBoolean("on", true),
+                times = if (arr == null) EventAlertTimes.DEFAULT_CODES else times,
+                popup = o.optBoolean("popup", true),
+                morningHour = o.optInt("morning", EventAlertTimes.DEFAULT_MORNING).coerceIn(0, 23),
+            )
+        }
+    }
+}
+
 data class Note(val text: String, val ts: Long) {
     fun toJson(): JSONObject = JSONObject().put("text", text).put("ts", ts)
 
@@ -214,6 +299,12 @@ data class AppState(
     val reminderLastFired: Map<String, Long> = emptyMap(),
     /** Verknüpfte Import-Ordner (nur auf diesem Handy) */
     val importFolders: List<ImportFolder> = emptyList(),
+    /** Eigene Erinnerungen an einzelne Termine (Schlüssel: Termin-ID|Person), gehen an beide */
+    val eventAlerts: Map<String, EventAlert> = emptyMap(),
+    /** Erinnerungen für alle Termine (nur auf diesem Handy) */
+    val alertDefaults: AlertDefaults = AlertDefaults(),
+    /** Nur auf diesem Handy: bis wann Termin-Erinnerungen schon verschickt sind (0 = noch nie) */
+    val alertCursor: Long = 0L,
     /** Nur zur Laufzeit, wird nicht gespeichert */
     val connected: Boolean = false,
 ) {
@@ -251,6 +342,11 @@ data class AppState(
         val folders = JSONArray()
         importFolders.forEach { folders.put(it.toJson()) }
         o.put("importFolders", folders)
+        val alerts = JSONArray()
+        eventAlerts.values.forEach { alerts.put(it.toJson()) }
+        o.put("eventAlerts", alerts)
+        o.put("alertDefaults", alertDefaults.toJson())
+        o.put("alertCursor", alertCursor)
         return o
     }
 
@@ -299,6 +395,19 @@ data class AppState(
                     }
                 }
             }
+            val eventAlerts = mutableMapOf<String, EventAlert>()
+            val alertArr = o.optJSONArray("eventAlerts")
+            if (alertArr != null) {
+                for (i in 0 until alertArr.length()) {
+                    val obj = alertArr.optJSONObject(i) ?: continue
+                    try {
+                        val a = EventAlert.fromJson(obj)
+                        eventAlerts[a.key] = a
+                    } catch (ex: Exception) {
+                        // kaputten Eintrag überspringen
+                    }
+                }
+            }
             val notes = mutableMapOf<String, Note>()
             val notesObj = o.optJSONObject("notes")
             if (notesObj != null) {
@@ -330,6 +439,9 @@ data class AppState(
                 reminders = reminders,
                 reminderLastFired = lastFired,
                 importFolders = importFolders,
+                eventAlerts = eventAlerts,
+                alertDefaults = AlertDefaults.fromJson(o.optJSONObject("alertDefaults")),
+                alertCursor = o.optLong("alertCursor", 0L),
             )
         }
 

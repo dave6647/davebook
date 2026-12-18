@@ -5,6 +5,7 @@ Eine kleine App nur für David & Sophie.
 - **Herz** – auf das große Herz tippen, beim anderen erscheint „David denkt an dich ❤️“ bzw. „Sophie denkt an dich ❤️“.
 - **Tagesspruch** – jeder kann dem anderen einen Spruch dalassen, der ganz oben auf dessen Startseite steht (mit Ideen-Knopf 💡).
 - **Gemeinsamer Kalender** – Termine, Dates und Jahrestage eintragen, mit Countdown und Benachrichtigung beim anderen.
+- **Termin-Erinnerungen** – im Kalender oben auf die Glocke tippen: Erinnerungen für alle Termine (z. B. am Tag um 8 Uhr, am Vorabend, 1 Woche vorher, 1 Std vorher), wahlweise als Pop-up oben auf dem Bildschirm. Einzelne Termine lassen sich im Termin unter „Erinnerung“ anders einstellen – für sich selbst und für den anderen, auch importierte Termine.
 - **Import-Ordner** – im Kalender oben auf das Ordner-Symbol tippen und einen Ordner mit Termin-Notizen verknüpfen (z. B. den Events-Ordner von Obsidian mit Full Calendar). Die Termine erscheinen bei beiden und bleiben aktuell; Ordner entfernen nimmt sie wieder raus.
 - **Erinnerungen** – jeder kann für den anderen wiederkehrende Erinnerungen anlegen (z. B. „Genug getrunken? 💧“ alle 8 Std, nachts stumm). Sie kommen als Benachrichtigung auf dem Handy des anderen, auch wenn die App zu ist.
 - **Sudoku** – eigener Tab mit einem kleinen Sudoku: Leicht, Mittel und Schwer, Notizen, Tipps, 3 Herzen pro Sudoku, Bestzeiten. Gleiche Nummer = gleiches Sudoku auf beiden Handys, ihr könnt also Zeiten vergleichen.

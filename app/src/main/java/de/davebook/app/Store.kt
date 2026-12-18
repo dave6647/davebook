@@ -73,6 +73,13 @@ object Store {
                 .distinctUntilChanged()
                 .collect { Reminders.reschedule(appContext) }
         }
+        // Termin-Erinnerungen ebenso, sobald sich Termine oder ihre Einstellungen ändern
+        scope.launch {
+            state
+                .map { listOf(it.me, it.setupDone, it.events, it.eventAlerts, it.alertDefaults) }
+                .distinctUntilChanged()
+                .collect { CalendarAlerts.process(appContext) }
+        }
     }
 
     private fun load(): AppState = try {
@@ -285,6 +292,36 @@ object Store {
     fun markReminderFired(id: String, time: Long) =
         update { it.copy(reminderLastFired = it.reminderLastFired + (id to time)) }
 
+    // ---------------------------------------------------------------- Termin-Erinnerungen
+
+    /**
+     * Speichert eigene Erinnerungen an einzelne Termine und schickt sie an das andere Handy.
+     * Was vor diesem Moment fällig gewesen wäre, kommt nicht mehr nachträglich.
+     */
+    fun saveEventAlerts(list: List<EventAlert>) {
+        if (list.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val saved = list.map { it.copy(updated = now) }
+        update { st ->
+            var map = st.eventAlerts
+            saved.forEach { map = map + (it.key to it) }
+            st.copy(eventAlerts = map, alertCursor = maxOf(st.alertCursor, now))
+        }
+        saved.forEach { enqueue(JSONObject().put("t", "eal").put("a", it.toJson())) }
+    }
+
+    fun setAlertDefaults(d: AlertDefaults) {
+        val now = System.currentTimeMillis()
+        update { it.copy(alertDefaults = d, alertCursor = maxOf(it.alertCursor, now)) }
+    }
+
+    fun setAlertCursor(t: Long) = update { if (it.alertCursor == t) it else it.copy(alertCursor = t) }
+
+    private fun mergeAlert(map: Map<String, EventAlert>, a: EventAlert): Map<String, EventAlert> {
+        val old = map[a.key]
+        return if (old == null || a.updated > old.updated) map + (a.key to a) else map
+    }
+
     // ---------------------------------------------------------------- Empfangen
 
     fun handleIncoming(p: JSONObject) {
@@ -358,6 +395,16 @@ object Store {
                 }
             }
 
+            "eal" -> {
+                val obj = p.optJSONObject("a") ?: return
+                val a = try {
+                    EventAlert.fromJson(obj)
+                } catch (ex: Exception) {
+                    return
+                }
+                update { st -> st.copy(eventAlerts = mergeAlert(st.eventAlerts, a)) }
+            }
+
             "love" -> {
                 if (from == Person.SOPHIE) {
                     val v = p.optString("v")
@@ -376,9 +423,22 @@ object Store {
     private fun mergeSnapshot(from: Person, p: JSONObject) {
         val evs = p.optJSONArray("evs")
         val rems = p.optJSONArray("rems")
+        val eals = p.optJSONArray("eals")
         val notesObj = p.optJSONObject("notes")
         val love = p.optString("love")
         update { st ->
+            var eventAlerts = st.eventAlerts
+            if (eals != null) {
+                for (i in 0 until eals.length()) {
+                    val obj = eals.optJSONObject(i) ?: continue
+                    val a = try {
+                        EventAlert.fromJson(obj)
+                    } catch (ex: Exception) {
+                        continue
+                    }
+                    eventAlerts = mergeAlert(eventAlerts, a)
+                }
+            }
             var reminders = st.reminders
             if (rems != null) {
                 for (i in 0 until rems.length()) {
@@ -415,7 +475,7 @@ object Store {
                 }
             }
             val newLove = if (from == Person.SOPHIE && love.isNotEmpty()) love else st.love
-            st.copy(events = events, notes = notes, love = newLove, reminders = reminders)
+            st.copy(events = events, notes = notes, love = newLove, reminders = reminders, eventAlerts = eventAlerts)
         }
     }
 }

@@ -21,6 +21,8 @@ object Notifier {
     const val CH_LOVE = "love"
     const val CH_SERVICE = "service"
     const val CH_REMINDER = "reminder"
+    const val CH_EVENTS = "events"
+    const val CH_EVENTS_POPUP = "events_popup"
     const val ID_SERVICE = 1
     private const val ID_HEART = 2
     private const val ID_NOTE = 3
@@ -43,10 +45,67 @@ object Notifier {
             description = "Liebe Erinnerungen, z. B. ans Trinken"
             enableVibration(true)
         }
+        val events = NotificationChannel(CH_EVENTS, "Termine", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Erinnerungen an Termine im Kalender – erscheinen in der Leiste, mit Ton"
+        }
+        val eventsPopup = NotificationChannel(CH_EVENTS_POPUP, "Termine als Pop-up", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Erinnerungen an Termine, die oben auf dem Bildschirm aufpoppen"
+            enableVibration(true)
+        }
         nm.createNotificationChannel(love)
         nm.createNotificationChannel(service)
         nm.createNotificationChannel(reminder)
+        nm.createNotificationChannel(events)
+        nm.createNotificationChannel(eventsPopup)
     }
+
+    /** Erinnerung an einen Termin. Mit [popup] erscheint sie oben auf dem Bildschirm, sonst nur in der Leiste. */
+    fun eventAlert(ctx: Context, id: Int, e: CalEvent, day: LocalDate, text: String, popup: Boolean) {
+        val title = (e.emoji.ifEmpty { "📅" } + " " + e.title).trim()
+        val b = NotificationCompat.Builder(ctx, if (popup) CH_EVENTS_POPUP else CH_EVENTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ROSE)
+            .setAutoCancel(true)
+            .setContentIntent(openDay(ctx, day, id))
+            .setPriority(if (popup) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentTitle(title)
+            .setContentText(text)
+        if (e.note.isNotBlank()) b.setStyle(NotificationCompat.BigTextStyle().bigText(text + "\n" + e.note))
+        post(ctx, id, b.build())
+    }
+
+    /** Öffnet die App im Kalender an diesem Tag. */
+    private fun openDay(ctx: Context, day: LocalDate, requestCode: Int): PendingIntent {
+        val intent = Intent(ctx, MainActivity::class.java)
+            .putExtra(CalendarNav.EXTRA_OPEN_DATE, day.toString())
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(
+            ctx, requestCode, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    /** false, wenn Benachrichtigungen für Davebook ganz aus sind (oder nicht erlaubt). */
+    fun notificationsAllowed(ctx: Context): Boolean {
+        if (!canNotify(ctx)) return false
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return true
+        return nm.areNotificationsEnabled()
+    }
+
+    /** true, wenn ein Kanal in den Android-Einstellungen ausgeschaltet wurde. */
+    fun channelOff(ctx: Context, channel: String): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        val ch = nm.getNotificationChannel(channel) ?: return false
+        return ch.importance == NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** Öffnet die Android-Einstellungen eines Kanals (z. B. um Pop-ups zu erlauben). */
+    fun channelSettingsIntent(ctx: Context, channel: String): Intent =
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
 
     fun reminder(ctx: Context, r: Reminder, from: Person) {
         val n = NotificationCompat.Builder(ctx, CH_REMINDER)
